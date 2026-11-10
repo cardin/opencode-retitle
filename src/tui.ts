@@ -1,6 +1,7 @@
 import { Plugin } from "@opencode/plugin/tui"
 
-import { Retitle, type RetitleTextResult } from "./rpc.ts"
+import { loadConfig } from "./config.ts"
+import { NOTICE_SOURCE, Retitle, type RetitleTextResult } from "./rpc.ts"
 
 type Location = NonNullable<Plugin.Context["location"]>
 
@@ -16,13 +17,33 @@ interface RetitleClient {
 }
 
 /**
- * TUI half. A server plugin has no way to display text, so the slash commands
- * live here and render results with a toast. The data comes from the server
- * half over RPC, and a toast never schedules a model run.
+ * TUI half. In the default "auto" surface the commands live on the server and
+ * this half turns their notices into toasts. In the legacy "tui" surface the
+ * commands live here and report over RPC. Neither path schedules a model run.
  */
 export default Plugin.define({
   id: "opencode-retitle.tui",
   setup(context) {
+    const config = loadConfig({ options: context.options })
+
+    // The server half registers the commands for every client in auto and
+    // server mode. In auto mode the TUI adds its own feedback by turning those
+    // notices into toasts; registering slash commands too would duplicate
+    // every entry. In server mode the notice is the only output.
+    if (config.commandSurface === "server") return
+    if (config.commandSurface === "auto") {
+      return context.data.on("session.synthetic", (event) => {
+        if (event.data.metadata?.source !== NOTICE_SOURCE) return
+        context.ui.toast.show({
+          title: "opencode-retitle",
+          message: event.data.text,
+          sessionID: event.data.sessionID,
+        })
+      })
+    }
+
+    // "tui" is the legacy surface: commands live here and report over RPC, so
+    // clients that only know server commands cannot run them.
     // Resolve the RPC client per call: a TUI can reconnect or switch servers
     // while this plugin instance stays loaded.
     const retitleClient = (): RetitleClient =>

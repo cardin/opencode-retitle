@@ -25,6 +25,15 @@ export interface RetitleConfig {
   titleMaxLength: number
   /** Minimum transcript text (code blocks excluded) before a title is generated. */
   minPromptLength: number
+  /**
+   * Where the `/retitle-*` commands are registered.
+   *
+   * `"auto"` registers them on the server, so every client can list and run
+   * them, and the TUI renders their notices as toasts. `"tui"` keeps the older
+   * TUI-only commands and their toast feedback; other clients cannot see them.
+   * `"server"` registers only the server commands, without the TUI toast.
+   */
+  commandSurface: "auto" | "tui" | "server"
   /** Log decisions to the OpenCode log. */
   debug: boolean
 }
@@ -55,6 +64,7 @@ export const defaultConfig: RetitleConfig = {
   model: null,
   titleMaxLength: 60,
   minPromptLength: 10,
+  commandSurface: "auto",
   debug: false,
 }
 
@@ -95,6 +105,13 @@ export function normalizeConfig(raw: unknown): PartialConfig {
   }
   if (typeof r.minPromptLength === "number" && r.minPromptLength >= 0) {
     out.minPromptLength = Math.floor(r.minPromptLength)
+  }
+  if (
+    r.commandSurface === "auto" ||
+    r.commandSurface === "tui" ||
+    r.commandSurface === "server"
+  ) {
+    out.commandSurface = r.commandSurface
   }
   if (typeof r.debug === "boolean") out.debug = r.debug
   return out

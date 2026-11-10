@@ -21,6 +21,7 @@ test("normalizeConfig keeps valid settings and drops bad ones", () => {
       model: " anthropic/claude-sonnet-4-5 ",
       titleMaxLength: 40,
       minPromptLength: 0,
+      commandSurface: "server",
       debug: true,
       unknown: 1,
     }),
@@ -33,13 +34,26 @@ test("normalizeConfig keeps valid settings and drops bad ones", () => {
       model: "anthropic/claude-sonnet-4-5",
       titleMaxLength: 40,
       minPromptLength: 0,
+      commandSurface: "server",
       debug: true,
     },
   )
 })
 
+test("normalizeConfig accepts only known command surfaces", () => {
+  assert.deepEqual(normalizeConfig({ commandSurface: "auto" }), { commandSurface: "auto" })
+  assert.deepEqual(normalizeConfig({ commandSurface: "tui" }), { commandSurface: "tui" })
+  assert.deepEqual(normalizeConfig({ commandSurface: "server" }), { commandSurface: "server" })
+  assert.deepEqual(normalizeConfig({ commandSurface: "extension" }), {})
+  assert.equal(loadConfig({ options: { commandSurface: "extension" } }).commandSurface, "auto")
+})
+
 test("normalizeConfig accepts an explicit null model", () => {
   assert.deepEqual(normalizeConfig({ model: null }), { model: null })
+})
+
+test("the default command surface works in every client", () => {
+  assert.equal(defaultConfig.commandSurface, "auto")
 })
 
 test("normalizeConfig rejects negative and non-finite numbers", () => {

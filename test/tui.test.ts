@@ -8,6 +8,14 @@ interface Command {
   readonly run: (input?: string, event?: unknown) => void | false | Promise<void>
 }
 
+interface SyntheticEvent {
+  data: {
+    sessionID: string
+    text: string
+    metadata?: Record<string, unknown>
+  }
+}
+
 test("resolves the RPC client per call and syncs an uncached session", async () => {
   const toasts: Array<{ message: string; sessionID?: string }> = []
   const synced: string[] = []
@@ -16,6 +24,7 @@ test("resolves the RPC client per call and syncs an uncached session", async () 
   let createLayer: (() => { commands?: readonly Command[] }) | undefined
 
   const context = {
+    options: { commandSurface: "tui" },
     location: { directory: "/local" },
     client: {
       rpc() {
@@ -84,4 +93,79 @@ test("resolves the RPC client per call and syncs an uncached session", async () 
     ["client 1 /remote", "client 2 /remote"],
   )
   assert.ok(toasts.every((toast) => toast.sessionID === "ses_tui"))
+})
+
+test("auto surface toasts server notices without registering slash commands", async () => {
+  let layerCalls = 0
+  let subscribed: string | undefined
+  let unsubscribed = false
+  let handler: ((event: SyntheticEvent) => void) | undefined
+  const toasts: Array<{ title?: string; message: string; sessionID?: string }> = []
+
+  const context = {
+    data: {
+      on(type: string, callback: (event: SyntheticEvent) => void) {
+        subscribed = type
+        handler = callback
+        return () => {
+          unsubscribed = true
+        }
+      },
+    },
+    keymap: {
+      layer() {
+        layerCalls += 1
+      },
+    },
+    ui: {
+      toast: {
+        show(toast: { title?: string; message: string; sessionID?: string }) {
+          toasts.push(toast)
+        },
+      },
+    },
+  }
+
+  const cleanup = await tui.setup(context as never)
+
+  assert.equal(layerCalls, 0, "the server half owns both slash commands in auto mode")
+  assert.equal(subscribed, "session.synthetic")
+
+  handler?.({
+    data: {
+      sessionID: "ses_auto",
+      text: "Title origin: auto (default)",
+      metadata: { source: "opencode-retitle" },
+    },
+  })
+  handler?.({
+    data: { sessionID: "ses_auto", text: "Other plugin", metadata: { source: "other" } },
+  })
+
+  assert.deepEqual(toasts, [
+    {
+      title: "opencode-retitle",
+      message: "Title origin: auto (default)",
+      sessionID: "ses_auto",
+    },
+  ])
+  assert.equal(typeof cleanup, "function")
+  cleanup?.()
+  assert.equal(unsubscribed, true)
+})
+
+test("the server command surface leaves the TUI keymap untouched", async () => {
+  let layerCalls = 0
+  const context = {
+    options: { commandSurface: "server" },
+    keymap: {
+      layer() {
+        layerCalls += 1
+      },
+    },
+  }
+
+  await tui.setup(context as never)
+
+  assert.equal(layerCalls, 0, "the server half owns both slash commands in server mode")
 })

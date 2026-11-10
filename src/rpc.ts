@@ -28,6 +28,9 @@ export const Retitle = Rpc.define({
   events: {},
 })
 
+/** Metadata marker on synthetic notices, so the TUI can identify their source. */
+export const NOTICE_SOURCE = "opencode-retitle"
+
 export interface RetitleTextResult {
   text: string
 }

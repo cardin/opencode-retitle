@@ -43,6 +43,12 @@ function createQueue() {
   }
 }
 
+interface ServerCommand {
+  name: string
+  description?: string
+  execute: (input: { sessionID: string }) => Promise<void>
+}
+
 interface Harness {
   push(event: AnyEvent): void
   /** Deliver all enqueued user prompts plus one assistant reply, then finish the run. */
@@ -50,8 +56,15 @@ interface Harness {
   updates: string[]
   prompts: string[]
   synthetic: string[]
-  syntheticCalls: Array<{ text: string; resume?: boolean }>
+  syntheticCalls: Array<{
+    text: string
+    description?: string
+    metadata?: Record<string, unknown>
+    resume?: boolean
+  }>
   commandNames: string[]
+  commands: ServerCommand[]
+  runCommand(name: string, sessionID?: string): Promise<void>
   rpc: {
     status(input: { sessionID: string }): Promise<{ text: string }>
     enable(input: { sessionID: string }): Promise<{ text: string }>
@@ -100,8 +113,14 @@ async function createHarness(
   const updates: string[] = []
   const prompts: string[] = []
   const synthetic: string[] = []
-  const syntheticCalls: Array<{ text: string; resume?: boolean }> = []
+  const syntheticCalls: Array<{
+    text: string
+    description?: string
+    metadata?: Record<string, unknown>
+    resume?: boolean
+  }> = []
   const commandNames: string[] = []
+  const commands: ServerCommand[] = []
   const rpcHandlers: Record<
     string,
     (input: unknown, context: unknown) => Promise<unknown>
@@ -182,7 +201,12 @@ async function createHarness(
         updates.push(input.title)
         queue.push({ type: "session.renamed", data: { sessionID, title } })
       },
-      async synthetic(input: { text: string; resume?: boolean }) {
+      async synthetic(input: {
+        text: string
+        description?: string
+        metadata?: Record<string, unknown>
+        resume?: boolean
+      }) {
         syntheticCalls.push(input)
         synthetic.push(input.text)
       },
@@ -196,10 +220,11 @@ async function createHarness(
           },
     },
     command: {
-      async transform(callback: (editor: { add: (definition: { name: string; execute: (input: { sessionID: string }) => Promise<void> }) => void }) => void) {
+      async transform(callback: (editor: { add: (definition: ServerCommand) => void }) => void) {
         callback({
           add: (definition) => {
             commandNames.push(definition.name)
+            commands.push(definition)
           },
         })
         return { dispose: async () => undefined }
@@ -258,6 +283,12 @@ async function createHarness(
     synthetic,
     syntheticCalls,
     commandNames,
+    commands,
+    async runCommand(name, sessionID = "ses_test") {
+      const command = commands.find((entry) => entry.name === name)
+      if (!command) throw new Error(`server command ${name} is not registered`)
+      await command.execute({ sessionID })
+    },
     rpc: {
       status: (input) => callRpc("status", input),
       enable: (input) => callRpc("enable", input),
@@ -519,8 +550,8 @@ test("our own rename does not consume the built-in attribution", async () => {
   assert.equal(harness.updates.length, 2)
 })
 
-test("server half exposes RPC and queues nothing", async () => {
-  const harness = await createHarness({})
+test("server half exposes RPC and queues nothing on the TUI surface", async () => {
+  const harness = await createHarness({ commandSurface: "tui" })
 
   const status = await harness.rpc.status({ sessionID: "ses_test" })
   assert.match(status.text, /Title origin:/)
@@ -531,6 +562,41 @@ test("server half exposes RPC and queues nothing", async () => {
   // No server commands and no synthetic output: reports go to the TUI over RPC.
   assert.deepEqual(harness.commandNames, [])
   assert.equal(harness.syntheticCalls.length, 0)
+})
+
+test("auto surface registers commands and reports status as a notice", async () => {
+  // No commandSurface option: auto is the default, so a stock install exposes
+  // the commands to every client, including OpenChamber.
+  const harness = await createHarness({ turns: 1 })
+
+  assert.deepEqual(harness.commandNames, ["retitle-status", "retitle-enable"])
+
+  await harness.runCommand("retitle-status")
+  assert.equal(harness.prompts.length, 0, "status must not call the model")
+  assert.equal(harness.syntheticCalls.length, 1)
+
+  const notice = harness.syntheticCalls[0]!
+  assert.match(notice.description ?? "", /^Title origin: auto \(default\) · Retitling: active$/)
+  assert.match(notice.text, /^Title origin: auto \(default\)$/m)
+  assert.match(notice.text, /^Turns since retitle: 0 of 1$/m)
+  assert.deepEqual(notice.metadata, { source: "opencode-retitle" })
+  assert.equal(notice.resume, false, "a notice must not wake the agent")
+})
+
+test("server surface retitles on enable and reports the result as a notice", async () => {
+  const harness = await createHarness(
+    { turns: 1, commandSurface: "server" },
+    { initialTitle: "My own title" },
+  )
+
+  await harness.runCommand("retitle-enable")
+  assert.equal(harness.updates.length, 1)
+  assert.equal(harness.syntheticCalls.length, 1)
+
+  const notice = harness.syntheticCalls[0]!
+  assert.equal(notice.description, notice.text, "enable already reports on one line")
+  assert.match(notice.text, /^Retitling re-enabled — title is now "Generated title 1"\.$/)
+  assert.equal(notice.resume, false)
 })
 
 test("an instance that did not serve the title request still attributes the rename", async () => {

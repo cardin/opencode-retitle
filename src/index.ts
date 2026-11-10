@@ -1,8 +1,8 @@
 import { Plugin } from "@opencode/plugin"
 
 import { loadConfig } from "./config.ts"
-import { Retitle as RetitleRpc } from "./rpc.ts"
-import { RetitleCoordinator, formatStatus, type ModelRef } from "./retitle.ts"
+import { NOTICE_SOURCE, Retitle as RetitleRpc } from "./rpc.ts"
+import { RetitleCoordinator, formatStatus, formatStatusSummary, type ModelRef } from "./retitle.ts"
 import { StateStore, type StorageLike } from "./state.ts"
 import type { TranscriptMessage } from "./titles.ts"
 
@@ -131,31 +131,82 @@ export default Plugin.define({
       },
     })
 
+    const statusReport = async (
+      sessionID: string,
+    ): Promise<{ summary: string; text: string }> => {
+      const [state, info] = await Promise.all([
+        coordinator.inspect(sessionID),
+        ctx.session.get({ sessionID }),
+      ])
+      return {
+        summary: formatStatusSummary(state, config, info.title),
+        text: formatStatus(state, config, info.title),
+      }
+    }
+    const enableReport = async (
+      sessionID: string,
+    ): Promise<{ summary: string; text: string }> => {
+      const { wasLocked, outcome } = await coordinator.enable(sessionID)
+      const info = await ctx.session.get({ sessionID })
+      const title = outcome.applied
+        ? info.title === undefined
+          ? ""
+          : ` — title is now "${info.title}"`
+        : ` — no title generated: ${outcome.reason}`
+      const text = wasLocked
+        ? `Retitling re-enabled${title}.`
+        : `Retitling was already active${title}.`
+      return { summary: text, text }
+    }
+
     await ctx.rpc.register(RetitleRpc, {
       status: async (input) => {
         const { sessionID } = input as { sessionID: string }
-        const [state, info] = await Promise.all([
-          coordinator.inspect(sessionID),
-          ctx.session.get({ sessionID }),
-        ])
-        return { text: formatStatus(state, config, info.title) }
+        return { text: (await statusReport(sessionID)).text }
       },
       enable: async (input) => {
         const { sessionID } = input as { sessionID: string }
-        const { wasLocked, outcome } = await coordinator.enable(sessionID)
-        const info = await ctx.session.get({ sessionID })
-        const title = outcome.applied
-          ? info.title === undefined
-            ? ""
-            : ` — title is now "${info.title}"`
-          : ` — no title generated: ${outcome.reason}`
-        return {
-          text: wasLocked
-            ? `Retitling re-enabled${title}.`
-            : `Retitling was already active${title}.`,
-        }
+        return { text: (await enableReport(sessionID)).text }
       },
     })
+
+    // Clients without the TUI half (for example OpenChamber) only see commands
+    // the server exposes. Their results are posted as session notices: a
+    // collapsed one-line description, with the full report in the body. The
+    // TUI half turns the same notices into toasts, so auto mode is seamless in
+    // both clients without registering duplicate slash commands.
+    if (config.commandSurface !== "tui") {
+      await ctx.command.transform((editor) => {
+        editor.add({
+          name: "retitle-status",
+          description: "Report whether this session's title was renamed manually",
+          execute: async ({ sessionID }) => {
+            const report = await statusReport(sessionID)
+            await ctx.session.synthetic({
+              sessionID,
+              description: report.summary,
+              text: report.text,
+              metadata: { source: NOTICE_SOURCE },
+              resume: false,
+            })
+          },
+        })
+        editor.add({
+          name: "retitle-enable",
+          description: "Clear a manual-rename pause and retitle this session now",
+          execute: async ({ sessionID }) => {
+            const report = await enableReport(sessionID)
+            await ctx.session.synthetic({
+              sessionID,
+              description: report.summary,
+              text: report.text,
+              metadata: { source: NOTICE_SOURCE },
+              resume: false,
+            })
+          },
+        })
+      })
+    }
 
     void store.prune().catch(() => undefined)
 

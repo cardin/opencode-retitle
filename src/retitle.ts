@@ -514,3 +514,16 @@ export function formatStatus(
 
   return lines.join("\n")
 }
+
+/**
+ * One-line form of {@link formatStatus} for hosts that display only a notice
+ * label. The full report stays in the notice body.
+ */
+export function formatStatusSummary(
+  state: Parameters<typeof formatStatus>[0],
+  config: RetitleConfig,
+  currentTitle?: string,
+): string {
+  const [origin, retitling] = formatStatus(state, config, currentTitle).split("\n")
+  return `${origin} · ${retitling}`
+}
