@@ -42,7 +42,7 @@ test("sanitizeTitle returns an empty string when there is nothing usable", () =>
   assert.equal(sanitizeTitle("   \n  ", 60), "")
 })
 
-test("condenseTranscript labels turns and sums user text", () => {
+test("condenseTranscript labels turns", () => {
   const messages: TranscriptMessage[] = [
     { role: "user", text: "hello there" },
     { role: "assistant", text: "hi" },
@@ -51,7 +51,7 @@ test("condenseTranscript labels turns and sums user text", () => {
   const transcript = condenseTranscript(messages)
   assert.match(transcript.text, /User: hello there/)
   assert.match(transcript.text, /Assistant: hi/)
-  assert.equal(transcript.userLength, "hello there".length + "please add a plugin".length)
+  assert.match(transcript.text, /User: please add a plugin/)
 })
 
 test("condenseTranscript drops code blocks and other turns", () => {
@@ -64,12 +64,11 @@ test("condenseTranscript drops code blocks and other turns", () => {
   assert.ok(!transcript.text.includes("ignored"))
 })
 
-test("condenseTranscript includes compaction summaries without counting them as user text", () => {
+test("condenseTranscript labels a compaction summary as its own turn", () => {
   const transcript = condenseTranscript([
     { role: "compaction", text: "Discussed the retitle provider state and the guard" },
   ])
   assert.equal(transcript.text, "Summary: Discussed the retitle provider state and the guard")
-  assert.equal(transcript.userLength, 0)
 })
 
 test("condenseTranscript keeps the most recent lines within budget", () => {

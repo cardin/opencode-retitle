@@ -6,8 +6,6 @@ export interface TranscriptMessage {
 
 export interface Transcript {
   text: string
-  /** Combined length of all user text, before code blocks are stripped. */
-  userLength: number
 }
 
 /** Maximum characters of the assembled transcript sent for title inference. */
@@ -42,11 +40,6 @@ export function condenseTranscript(
   maxChars: number = DEFAULT_MAX_CHARS,
   maxMessageChars: number = DEFAULT_MAX_MESSAGE_CHARS,
 ): Transcript {
-  const userLength = messages
-    .filter((message) => message.role === "user")
-    .map((message) => message.text.length)
-    .reduce((total, length) => total + length, 0)
-
   const lines: string[] = []
   for (const message of messages) {
     if (message.role === "other") continue
@@ -72,7 +65,7 @@ export function condenseTranscript(
     budget -= text.length + 1
   }
 
-  return { text: kept.join("\n"), userLength }
+  return { text: kept.join("\n") }
 }
 
 /** Prompt asking a model for a single short title. */
