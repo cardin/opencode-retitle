@@ -476,6 +476,7 @@ function describeConfig(config: RetitleConfig): string | undefined {
   if (config.model !== defaultConfig.model) parts.push(`model=${config.model ?? "session"}`)
   if (config.titleMaxLength !== defaultConfig.titleMaxLength) parts.push(`max=${config.titleMaxLength}`)
   if (config.minPromptLength !== defaultConfig.minPromptLength) parts.push(`min=${config.minPromptLength}`)
+  if (config.commandSurface !== defaultConfig.commandSurface) parts.push(`surface=${config.commandSurface}`)
   if (config.debug !== defaultConfig.debug) parts.push(`debug=${config.debug}`)
   return parts.length === 0 ? undefined : parts.join(" ")
 }

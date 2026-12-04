@@ -126,6 +126,13 @@ test("resolveModel prefers the configured model", () => {
   assert.deepEqual(model, { providerID: "anthropic", id: "claude-sonnet-4-5" })
 })
 
+test("resolveModel keeps an inline #variant from the configured model", () => {
+  const model = resolveModel(config({ model: "openai/gpt-5#high" }), {
+    model: { providerID: "anthropic", id: "claude-sonnet-4-5" },
+  })
+  assert.deepEqual(model, { providerID: "openai", id: "gpt-5", variant: "high" })
+})
+
 test("resolveModel inherits the session model by default", () => {
   const inherited = { providerID: "openai", id: "gpt-5" }
   assert.deepEqual(resolveModel(config({ model: null }), { model: inherited }), inherited)
@@ -168,10 +175,10 @@ test("formatStatus is short and plain text", () => {
 test("formatStatus reports only changed config", () => {
   const text = formatStatus(
     { turns: 2, locked: false, forkPending: false },
-    config({ turns: 9, model: "anthropic/claude-sonnet-4-5" }),
+    config({ turns: 9, model: "anthropic/claude-sonnet-4-5", commandSurface: "server" }),
     "Some title",
   )
-  assert.match(text, /^Config: turns=9 model=anthropic\/claude-sonnet-4-5$/m)
+  assert.match(text, /^Config: turns=9 model=anthropic\/claude-sonnet-4-5 surface=server$/m)
 })
 
 test("inspect does not initialize, read the title, or persist state", async () => {

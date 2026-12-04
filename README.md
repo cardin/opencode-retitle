@@ -20,8 +20,9 @@ retitling pauses for that session until you re-enable it.
 
 ## Compatibility
 
-- **OpenCode V2 (2.x):** supported. This release is built and tested against
-  OpenCode 2.2.3 and uses the V2 `plugins` configuration key.
+- **OpenCode V2 (2.x):** supported. CI builds against `@opencode/plugin` 2.2.3,
+  the supported baseline, and the newest 2.x release. 2.4.4 has been exercised
+  against a live server. The plugin uses the V2 `plugins` configuration key.
 - **OpenCode V1 (1.x):** not supported.
 
 ## Install
@@ -48,7 +49,7 @@ array in `opencode.json(c)` and pass settings under `options`:
         "respectManualRename": true,   // pause retitling once a foreign title appears
         "lockExistingTitles": true,    // pause a session that already had a title when first seen
         "builtinGraceMs": 120000,      // ms after the title response that the rename stays attributable
-        "model": null,                 // "providerID/modelID"; null = the session's model
+        "model": null,                 // "providerID/modelID" or "providerID/modelID#variant"; null = the session's model
         "titleMaxLength": 60,
         "minPromptLength": 10,         // skip when there is too little transcript text
         "commandSurface": "auto",      // "auto" (any client), "tui", or "server"

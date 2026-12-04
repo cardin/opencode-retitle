@@ -79,6 +79,22 @@ test("parseModelRef splits on the first slash", () => {
   assert.equal(parseModelRef("provider/"), undefined)
 })
 
+test("parseModelRef splits an inline #variant", () => {
+  assert.deepEqual(parseModelRef("openai/gpt-5#high"), {
+    providerID: "openai",
+    id: "gpt-5",
+    variant: "high",
+  })
+  assert.deepEqual(parseModelRef(" openai/gpt-5#high "), {
+    providerID: "openai",
+    id: "gpt-5",
+    variant: "high",
+  })
+  // A half-written reference is a typo, not a request for the model default.
+  assert.equal(parseModelRef("openai/gpt-5#"), undefined)
+  assert.equal(parseModelRef("openai/#high"), undefined)
+})
+
 test("loadConfig applies defaults, then plugin options", () => {
   const config = loadConfig({
     options: { turns: 9, onFork: false, titleMaxLength: 12 },

@@ -129,12 +129,33 @@ export function loadConfig(input: { options?: unknown } = {}): RetitleConfig {
   return { ...defaultConfig, ...normalizeConfig(input.options) }
 }
 
-/** Parse a `"providerID/modelID"` reference. Returns undefined when malformed. */
-export function parseModelRef(
-  value: string,
-): { providerID: string; id: string } | undefined {
+/** A parsed `"providerID/modelID"` reference, with the optional `#variant` suffix. */
+export interface ModelRefSetting {
+  providerID: string
+  id: string
+  /** Set for `"providerID/modelID#variant"`, the form the OpenCode model picker uses. */
+  variant?: string
+}
+
+/**
+ * Parse a `"providerID/modelID"` reference, optionally with a `#variant` suffix.
+ * Returns undefined when malformed, so callers can fall back to the session model
+ * instead of sending a request the host would reject.
+ */
+export function parseModelRef(value: string): ModelRefSetting | undefined {
   const trimmed = value.trim()
   const slash = trimmed.indexOf("/")
   if (slash <= 0 || slash === trimmed.length - 1) return undefined
-  return { providerID: trimmed.slice(0, slash), id: trimmed.slice(slash + 1) }
+
+  const providerID = trimmed.slice(0, slash)
+  const rest = trimmed.slice(slash + 1)
+  const hash = rest.indexOf("#")
+  if (hash < 0) return { providerID, id: rest }
+
+  // Both halves are required: `"provider/model#"` and `"provider/#high"` are typos,
+  // not a request for the model default.
+  const id = rest.slice(0, hash).trim()
+  const variant = rest.slice(hash + 1).trim()
+  if (!id || !variant) return undefined
+  return { providerID, id, variant }
 }
