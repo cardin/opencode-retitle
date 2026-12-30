@@ -21,8 +21,8 @@ retitling pauses for that session until you re-enable it.
 ## Compatibility
 
 - **OpenCode V2 (2.x):** supported. CI builds against `@opencode/plugin` 2.2.3,
-  the supported baseline, and the newest 2.x release. 2.4.4 has been exercised
-  against a live server. The plugin uses the V2 `plugins` configuration key.
+  the supported baseline, and the newest 2.x release (2.7.0 at the time of
+  writing). The plugin uses the V2 `plugins` configuration key.
 - **OpenCode V1 (1.x):** not supported.
 
 ## Install

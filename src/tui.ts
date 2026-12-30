@@ -32,11 +32,15 @@ export default Plugin.define({
     // every entry. In server mode the notice is the only output.
     if (config.commandSurface === "server") return
     if (config.commandSurface === "auto") {
-      return context.data.on("session.synthetic", (event) => {
-        if (event.data.metadata?.source !== NOTICE_SOURCE) return
+      // The server command posts its report through ctx.session.synthetic, which
+      // OpenCode admits as a synthetic inbox item and publishes as session.inbox.enqueued.
+      return context.data.on("session.inbox.enqueued", (event) => {
+        const item = event.data.item
+        if (item.type !== "synthetic") return
+        if (item.payload.metadata?.source !== NOTICE_SOURCE) return
         context.ui.toast.show({
           title: "opencode-retitle",
-          message: event.data.text,
+          message: item.payload.text,
           sessionID: event.data.sessionID,
         })
       })

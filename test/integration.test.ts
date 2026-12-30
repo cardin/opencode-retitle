@@ -72,6 +72,7 @@ interface Harness {
   completeTitleHook(): Promise<void>
   completeTitleResponse(status?: number): Promise<void>
   builtinMarkerAt(): number | undefined
+  subscribedTypes: readonly string[] | undefined
   settle(): Promise<void>
   dispose(): Promise<void>
 }
@@ -98,8 +99,6 @@ async function createHarness(
     messages?: unknown[]
     /** Delay title generation so a test can interleave a rename. */
     generateDelayMs?: number
-    /** Use only the deprecated `ctx.generate` fallback. */
-    legacyGenerate?: boolean
     /** Share one storage map between harnesses to model OpenCode's per-location instances. */
     storage?: Map<string, unknown>
     sessionID?: string
@@ -158,6 +157,7 @@ async function createHarness(
     return { text: `Generated title ${titleCounter}` }
   }
 
+  let subscribedTypes: readonly string[] | undefined
   const ctx = {
     location: {
       directory,
@@ -211,14 +211,7 @@ async function createHarness(
         synthetic.push(input.text)
       },
     },
-    experimental: setupOptions.legacyGenerate ? undefined : { generate: { text: generateText } },
-    generate: {
-      text: setupOptions.legacyGenerate
-        ? generateText
-        : async () => {
-            throw new Error("deprecated generate must not be used when experimental exists")
-          },
-    },
+    experimental: { generate: { text: generateText } },
     command: {
       async transform(callback: (editor: { add: (definition: ServerCommand) => void }) => void) {
         callback({
@@ -240,7 +233,8 @@ async function createHarness(
       },
     },
     event: {
-      subscribe(input?: { signal?: AbortSignal }) {
+      subscribe(input?: { types?: readonly string[]; signal?: AbortSignal }) {
+        subscribedTypes = input?.types
         const signal = input?.signal
         if (signal) {
           if (signal.aborted) queue.close()
@@ -306,6 +300,9 @@ async function createHarness(
     builtinMarkerAt: () => {
       const marker = storageData.get(`builtin/${sessionID}`) as { at?: unknown } | undefined
       return typeof marker?.at === "number" ? marker.at : undefined
+    },
+    get subscribedTypes() {
+      return subscribedTypes
     },
     async settle() {
       await new Promise((resolve) => setTimeout(resolve, 20))
@@ -713,16 +710,16 @@ test("queues a compaction retitle that arrives during a turn retitle", async () 
   assert.equal(harness.prompts.length, 2, "the coalesced compaction run is not dropped")
 })
 
-test("falls back to the deprecated generate API when experimental is absent", async () => {
-  const harness = await createHarness(
-    { turns: 1, minPromptLength: 0 },
-    { priorUserMessages: 0, legacyGenerate: true },
-  )
-
-  harness.push(userPrompt())
-  harness.deliverResponse()
-  await settle(() => harness.updates.length === 1)
-  assert.equal(harness.updates.length, 1)
+test("subscribes only to the events that can affect retitling", async () => {
+  const harness = await createHarness({}, { priorUserMessages: 0 })
+  assert.deepEqual(harness.subscribedTypes, [
+    "session.created",
+    "session.renamed",
+    "session.inbox.enqueued",
+    "session.execution.succeeded",
+    "session.compaction.ended",
+    "session.forked",
+  ])
 })
 
 test("ignores events that belong to another location", async () => {
