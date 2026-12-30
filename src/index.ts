@@ -11,6 +11,18 @@ type SessionMessage = Awaited<ReturnType<Context["session"]["context"]>>[number]
 type OpenCodeEvent =
   ReturnType<Context["event"]["subscribe"]> extends AsyncIterable<infer Event> ? Event : never
 
+// Only these events can change a title or the retitle schedule. Passing them to
+// the subscription keeps text/tool deltas out of the plugin's event stream.
+const HANDLED_EVENTS = [
+  "session.created",
+  "session.renamed",
+  "session.inbox.enqueued",
+  "session.execution.succeeded",
+  "session.compaction.ended",
+  "session.forked",
+] as const
+type HandledEvent = Extract<OpenCodeEvent, { type: (typeof HANDLED_EVENTS)[number] }>
+
 function toTranscript(messages: readonly SessionMessage[]): TranscriptMessage[] {
   const out: TranscriptMessage[] = []
   for (const message of messages) {
@@ -79,17 +91,12 @@ export default Plugin.define({
     await ctx.session.hook("title", async (event) => {
       await markBuiltin(event.sessionID, "generation")
     })
-    try {
-      await ctx.session.hook("http.response", async (event) => {
-        // A failed title request cannot publish a rename; only a successful
-        // response starts the short window that ends with the rename.
-        if (event.kind !== "title" || !event.response.ok) return
-        await markBuiltin(event.sessionID, "response")
-      })
-    } catch (error) {
-      // Older hosts do not expose this hook; the title-start marker remains.
-      log("could not record built-in title completion", error)
-    }
+    await ctx.session.hook("http.response", async (event) => {
+      // A failed title request cannot publish a rename; only a successful
+      // response starts the short window that ends with the rename.
+      if (event.kind !== "title" || !event.response.ok) return
+      await markBuiltin(event.sessionID, "response")
+    })
 
     const coordinator = new RetitleCoordinator({
       config,
@@ -104,23 +111,7 @@ export default Plugin.define({
         return { title: info.title, model: info.model, parentID: info.parentID }
       },
       async generateTitle({ model, prompt }) {
-        // OpenCode 2.2 deprecates `ctx.generate` in favour of
-        // `ctx.experimental.generate`. Prefer the new location when the running
-        // build provides it, and keep the old one as an optional fallback for
-        // 2.0/2.1. Neither is assumed to exist at runtime.
-        type GenerateText = (input: {
-          model: { providerID: string; id: string; variant?: string }
-          prompt: string
-        }) => Promise<{ text: string }>
-        const experimental = (
-          ctx as unknown as {
-            experimental?: { generate?: { text?: GenerateText } }
-          }
-        ).experimental
-        const legacy = (ctx as unknown as { generate?: { text?: GenerateText } }).generate
-        const generateText = experimental?.generate?.text ?? legacy?.text
-        if (!generateText) throw new Error("no title generation API is available")
-        const result = await generateText({
+        const result = await ctx.experimental.generate.text({
           model: { providerID: model.providerID, id: model.id, variant: model.variant },
           prompt,
         })
@@ -212,17 +203,6 @@ export default Plugin.define({
 
     const controller = new AbortController()
 
-    // Ignore text/tool deltas and every other event as early as possible; only
-    // these types can change a title or the retitle schedule.
-    const HANDLED_EVENTS = new Set<string>([
-      "session.created",
-      "session.renamed",
-      "session.inbox.enqueued",
-      "session.execution.succeeded",
-      "session.compaction.ended",
-      "session.forked",
-    ])
-
     const sameLocation = (there: {
       directory?: string
       workspaceID?: string
@@ -239,7 +219,7 @@ export default Plugin.define({
     // event to all of them, so ignore events that belong to another directory.
     // Some events omit `location`; resolve the owning session instead of
     // assuming every instance owns it.
-    const isOurLocation = async (event: OpenCodeEvent): Promise<boolean> => {
+    const isOurLocation = async (event: HandledEvent): Promise<boolean> => {
       const there = (event as { location?: { directory?: string; workspaceID?: string } }).location
       if (there?.directory !== undefined) return sameLocation(there)
 
@@ -261,8 +241,7 @@ export default Plugin.define({
       return true
     }
 
-    const handle = async (event: OpenCodeEvent): Promise<void> => {
-      if (!HANDLED_EVENTS.has(event.type)) return
+    const handle = async (event: HandledEvent): Promise<void> => {
       if (!(await isOurLocation(event))) return
       switch (event.type) {
         case "session.created":
@@ -292,7 +271,10 @@ export default Plugin.define({
 
     void (async () => {
       try {
-        for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
+        for await (const event of ctx.event.subscribe({
+          types: HANDLED_EVENTS,
+          signal: controller.signal,
+        })) {
           try {
             await handle(event)
           } catch (error) {

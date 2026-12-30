@@ -8,11 +8,15 @@ interface Command {
   readonly run: (input?: string, event?: unknown) => void | false | Promise<void>
 }
 
-interface SyntheticEvent {
+interface InboxEnqueuedEvent {
   data: {
     sessionID: string
-    text: string
-    metadata?: Record<string, unknown>
+    item:
+      | {
+          type: "synthetic"
+          payload: { text: string; description?: string; metadata?: Record<string, unknown> }
+        }
+      | { type: "user"; payload: { text: string } }
   }
 }
 
@@ -99,12 +103,12 @@ test("auto surface toasts server notices without registering slash commands", as
   let layerCalls = 0
   let subscribed: string | undefined
   let unsubscribed = false
-  let handler: ((event: SyntheticEvent) => void) | undefined
+  let handler: ((event: InboxEnqueuedEvent) => void) | undefined
   const toasts: Array<{ title?: string; message: string; sessionID?: string }> = []
 
   const context = {
     data: {
-      on(type: string, callback: (event: SyntheticEvent) => void) {
+      on(type: string, callback: (event: InboxEnqueuedEvent) => void) {
         subscribed = type
         handler = callback
         return () => {
@@ -129,17 +133,37 @@ test("auto surface toasts server notices without registering slash commands", as
   const cleanup = await tui.setup(context as never)
 
   assert.equal(layerCalls, 0, "the server half owns both slash commands in auto mode")
-  assert.equal(subscribed, "session.synthetic")
+  assert.equal(subscribed, "session.inbox.enqueued")
 
   handler?.({
     data: {
       sessionID: "ses_auto",
-      text: "Title origin: auto (default)",
-      metadata: { source: "opencode-retitle" },
+      item: {
+        type: "synthetic",
+        payload: {
+          text: "Title origin: auto (default)",
+          metadata: { source: "opencode-retitle" },
+        },
+      },
     },
   })
   handler?.({
-    data: { sessionID: "ses_auto", text: "Other plugin", metadata: { source: "other" } },
+    data: {
+      sessionID: "ses_auto",
+      item: {
+        type: "synthetic",
+        payload: { text: "Other plugin", metadata: { source: "other" } },
+      },
+    },
+  })
+  handler?.({
+    data: {
+      sessionID: "ses_auto",
+      item: {
+        type: "user",
+        payload: { text: "Title origin: not a notice" },
+      },
+    },
   })
 
   assert.deepEqual(toasts, [
